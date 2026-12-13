@@ -1,454 +1,781 @@
--- XT BERRY HUB - Roblox Studio UI starter
--- Place this LocalScript in StarterPlayer > StarterPlayerScripts
--- This creates a blue-themed hub interface for YOUR OWN Roblox experience.
--- It does not exploit or modify Blox Fruits or unlock another game's Premium features.
+--[[
+    XUANTRUONGHUB v1.3
+    Roblox Studio LocalScript for YOUR OWN Roblox experience.
+
+    Install:
+      StarterPlayer > StarterPlayerScripts > LocalScript
+
+    Optional data contract (set by YOUR game's server):
+      Player Attributes: Level, Race, Beli, Fragments
+      Player Attributes: Owns_GodHuman, Owns_CDK,
+        Owns_ValkyrieHelm, Owns_SkullGuitar,
+        Owns_MirrorFractal, Owns_PullLever
+      Folder: Player.Weapons (children are owned weapon instances)
+
+    Optional code redemption contract:
+      ReplicatedStorage.RedeemCodeRequest (RemoteEvent)
+      Server receives OnServerEvent(player, code), validates it, and may
+      reply with FireClient(player, successBoolean, messageString).
+      The server must validate codes, rate-limit requests, and grant rewards.
+
+    This is a dashboard/GUI for a game you own. It does not read or
+    automate another game's private account data and does not include
+    auto-farming, executor functions, or map deletion.
+]]
 
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+local HUB_NAME = "XUANTRUONGHUB"
+local VERSION = "v1.3"
+local connections = {}
 
--- Remove an older copy when testing in Studio
-local oldGui = playerGui:FindFirstChild("XTBerryHub")
+-- Remove an older copy so the GUI does not duplicate after re-execution.
+local oldGui = playerGui:FindFirstChild(HUB_NAME)
 if oldGui then
-	oldGui:Destroy()
+    oldGui:Destroy()
 end
 
-local COLORS = {
-	Background = Color3.fromRGB(10, 17, 31),
-	Panel = Color3.fromRGB(16, 28, 48),
-	Panel2 = Color3.fromRGB(21, 39, 65),
-	Blue = Color3.fromRGB(35, 145, 255),
-	BlueDark = Color3.fromRGB(20, 95, 190),
-	Text = Color3.fromRGB(235, 244, 255),
-	Muted = Color3.fromRGB(145, 166, 193),
-	Green = Color3.fromRGB(55, 205, 140),
-	Off = Color3.fromRGB(65, 82, 105),
-	Stroke = Color3.fromRGB(43, 75, 112),
+local C = {
+    Background = Color3.fromRGB(11, 18, 34),
+    Panel = Color3.fromRGB(19, 31, 53),
+    PanelAlt = Color3.fromRGB(27, 43, 69),
+    Blue = Color3.fromRGB(43, 112, 205),
+    BlueHover = Color3.fromRGB(58, 132, 225),
+    Green = Color3.fromRGB(39, 166, 105),
+    Red = Color3.fromRGB(185, 65, 75),
+    White = Color3.fromRGB(239, 244, 253),
+    Muted = Color3.fromRGB(151, 166, 190),
+    Border = Color3.fromRGB(48, 70, 103),
+    Amber = Color3.fromRGB(190, 139, 55),
 }
 
-local tabs = {
-	"Main", "Farming", "Level Farm", "Mastery", "Fruit", "Material",
-	"Boss", "Raid", "Sea Events", "Mirage Island", "Race V2-V4",
-	"Dojo", "Prehistoric", "Leviathan", "Fighting Style", "Sword",
-	"Gun", "ESP", "Teleport", "Shop", "PvP", "Misc", "Settings"
+local function make(className, props, parent)
+    local obj = Instance.new(className)
+    for key, value in pairs(props or {}) do
+        obj[key] = value
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function addCorner(obj, radius)
+    make("UICorner", { CornerRadius = UDim.new(0, radius or 8) }, obj)
+end
+
+local function addStroke(obj, color, thickness)
+    make("UIStroke", {
+        Color = color or C.Border,
+        Thickness = thickness or 1,
+        Transparency = 0.15,
+    }, obj)
+end
+
+local screen = make("ScreenGui", {
+    Name = HUB_NAME,
+    ResetOnSpawn = false,
+    IgnoreGuiInset = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, playerGui)
+
+local main = make("Frame", {
+    Name = "Main",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(760, 570),
+    BackgroundColor3 = C.Background,
+    BorderSizePixel = 0,
+}, screen)
+addCorner(main, 12)
+addStroke(main, C.Blue, 1.4)
+
+-- Keep the window inside smaller game windows/screens.
+local uiScale = make("UIScale", { Scale = 1 }, main)
+local viewportConnection
+local function updateUiScale()
+    local camera = Workspace.CurrentCamera
+    if not camera then
+        return
+    end
+    local viewport = camera.ViewportSize
+    uiScale.Scale = math.clamp(math.min(viewport.X / 780, viewport.Y / 590), 0.4, 1)
+end
+local function bindCurrentCamera()
+    if viewportConnection then
+        viewportConnection:Disconnect()
+        viewportConnection = nil
+    end
+    local camera = Workspace.CurrentCamera
+    if camera then
+        updateUiScale()
+        viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateUiScale)
+    end
+end
+bindCurrentCamera()
+table.insert(connections, Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCurrentCamera))
+
+-- Header
+local header = make("Frame", {
+    Name = "Header",
+    Size = UDim2.new(1, 0, 0, 68),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0,
+}, main)
+addCorner(header, 12)
+
+make("TextLabel", {
+    Name = "Title",
+    Position = UDim2.fromOffset(18, 7),
+    Size = UDim2.new(1, -120, 0, 31),
+    BackgroundTransparency = 1,
+    Text = HUB_NAME,
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 23,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+
+make("TextLabel", {
+    Name = "Subtitle",
+    Position = UDim2.fromOffset(20, 39),
+    Size = UDim2.new(1, -130, 0, 18),
+    BackgroundTransparency = 1,
+    Text = "KAITUN ACCOUNT DASHBOARD",
+    TextColor3 = C.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+
+local minimizeButton = make("TextButton", {
+    Name = "Minimize",
+    Position = UDim2.new(1, -52, 0, 16),
+    Size = UDim2.fromOffset(34, 34),
+    BackgroundColor3 = C.Blue,
+    Text = "−",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 22,
+    AutoButtonColor = true,
+}, header)
+addCorner(minimizeButton, 7)
+
+local scroll = make("ScrollingFrame", {
+    Name = "Content",
+    Position = UDim2.fromOffset(12, 80),
+    Size = UDim2.new(1, -24, 1, -92),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    ScrollBarImageColor3 = C.Blue,
+    CanvasSize = UDim2.fromOffset(0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, main)
+
+make("UIPadding", {
+    PaddingBottom = UDim.new(0, 8),
+    PaddingRight = UDim.new(0, 5),
+}, scroll)
+
+make("UIListLayout", {
+    Padding = UDim.new(0, 10),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, scroll)
+
+local function createSection(title, height, order)
+    local frame = make("Frame", {
+        Name = title:gsub("%s+", "") .. "Section",
+        Size = UDim2.new(1, -8, 0, height),
+        BackgroundColor3 = C.Panel,
+        BorderSizePixel = 0,
+        LayoutOrder = order,
+    }, scroll)
+    addCorner(frame, 9)
+    addStroke(frame, C.Border, 1)
+
+    make("TextLabel", {
+        Position = UDim2.fromOffset(13, 7),
+        Size = UDim2.new(1, -26, 0, 24),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, frame)
+    return frame
+end
+
+local function makeLabel(parent, text, position, size, options)
+    options = options or {}
+    return make("TextLabel", {
+        Position = position,
+        Size = size,
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = options.Color or C.White,
+        Font = options.Font or Enum.Font.Gotham,
+        TextSize = options.TextSize or 12,
+        TextXAlignment = options.XAlign or Enum.TextXAlignment.Left,
+        TextYAlignment = options.YAlign or Enum.TextYAlignment.Center,
+        TextWrapped = options.Wrapped == true,
+    }, parent)
+end
+
+local function makeButton(parent, text, position, size, color)
+    local button = make("TextButton", {
+        Position = position,
+        Size = size,
+        BackgroundColor3 = color or C.Blue,
+        Text = text,
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        AutoButtonColor = true,
+    }, parent)
+    addCorner(button, 6)
+    return button
+end
+
+-- ACCOUNT STATS
+local statsSection = createSection("ACCOUNT STATS", 94, 1)
+local statLabels = {}
+local statNames = { "Level", "Race", "Beli", "Fragments" }
+
+for index, name in ipairs(statNames) do
+    local column = (index - 1) % 2
+    local row = math.floor((index - 1) / 2)
+    statLabels[name] = makeLabel(
+        statsSection,
+        name .. ": --",
+        UDim2.fromOffset(15 + column * 350, 36 + row * 25),
+        UDim2.fromOffset(330, 22),
+        { Color = C.White, TextSize = 12 }
+    )
+end
+
+local function updateStats()
+    for _, name in ipairs(statNames) do
+        local value = player:GetAttribute(name)
+        statLabels[name].Text = name .. ": " .. (value == nil and "--" or tostring(value))
+    end
+end
+
+-- TOP WEAPONS
+local weaponsSection = createSection("TOP WEAPONS", 105, 2)
+local weaponsLabel = makeLabel(
+    weaponsSection,
+    "Waiting for your game's Player.Weapons folder...",
+    UDim2.fromOffset(15, 35),
+    UDim2.new(1, -30, 0, 58),
+    { Color = C.Muted, TextSize = 11, YAlign = Enum.TextYAlignment.Top, Wrapped = true }
+)
+
+local function updateWeapons()
+    local folder = player:FindFirstChild("Weapons")
+    if not folder then
+        weaponsLabel.Text = "No Player.Weapons folder found. Add this folder in your own game to display owned weapons."
+        return
+    end
+
+    local names = {}
+    for _, item in ipairs(folder:GetChildren()) do
+        table.insert(names, item.Name)
+    end
+    table.sort(names)
+
+    if #names == 0 then
+        weaponsLabel.Text = "No weapons recorded yet."
+    else
+        weaponsLabel.Text = table.concat(names, "  •  ")
+    end
+end
+
+-- ACCOUNT PROGRESS
+local progressSection = createSection("ACCOUNT PROGRESS", 251, 3)
+local progressItems = {
+    { Name = "GodHuman", Attribute = "Owns_GodHuman" },
+    { Name = "CDK", Attribute = "Owns_CDK" },
+    { Name = "Valkyrie Helm", Attribute = "Owns_ValkyrieHelm" },
+    { Name = "Skull Guitar", Attribute = "Owns_SkullGuitar" },
+    { Name = "Mirror Fractal", Attribute = "Owns_MirrorFractal" },
+    { Name = "Pull Lever", Attribute = "Owns_PullLever" },
 }
+local progressStatuses = {}
 
--- These are interface demo controls. Connect them only to mechanics in your own game.
-local controls = {
-	["Main"] = {
-		{type = "label", name = "Welcome to XT BERRY", desc = "Blue edition • Studio UI starter"},
-		{type = "button", name = "Show hub information", desc = "Displays a short information message."},
-		{type = "toggle", name = "Enable interface effects", desc = "Turns small visual effects on or off."},
-	},
-	["Farming"] = {
-		{type = "toggle", name = "Auto collect (demo)", desc = "Example toggle; no farming is performed."},
-		{type = "toggle", name = "Nearby item indicator", desc = "Example toggle for your own game."},
-		{type = "button", name = "Refresh indicators", desc = "Example action button."},
-	},
-	["Level Farm"] = {
-		{type = "toggle", name = "Show level progress", desc = "Example progress display toggle."},
-		{type = "button", name = "Reset demo progress", desc = "Resets only this UI's demo counter."},
-	},
-	["Mastery"] = {
-		{type = "toggle", name = "Show mastery tracker", desc = "Example tracker toggle."},
-	},
-	["Fruit"] = {
-		{type = "toggle", name = "Show fruit tracker", desc = "Example tracker toggle."},
-		{type = "button", name = "Refresh fruit list", desc = "Example action button."},
-	},
-	["Material"] = {
-		{type = "toggle", name = "Show material tracker", desc = "Example tracker toggle."},
-	},
-	["Boss"] = {
-		{type = "toggle", name = "Boss alert (demo)", desc = "Example alert toggle."},
-	},
-	["Raid"] = {
-		{type = "toggle", name = "Raid status panel", desc = "Example status toggle."},
-	},
-	["Sea Events"] = {
-		{type = "toggle", name = "Sea event alerts (demo)", desc = "Example alert toggle."},
-	},
-	["Mirage Island"] = {
-		{type = "toggle", name = "Island alert (demo)", desc = "Example alert toggle."},
-	},
-	["Race V2-V4"] = {
-		{type = "toggle", name = "Race progress tracker", desc = "Example tracker toggle."},
-	},
-	["Dojo"] = {
-		{type = "toggle", name = "Dojo task checklist", desc = "Example checklist toggle."},
-	},
-	["Prehistoric"] = {
-		{type = "toggle", name = "Prehistoric event alert", desc = "Example alert toggle."},
-	},
-	["Leviathan"] = {
-		{type = "toggle", name = "Leviathan status alert", desc = "Example alert toggle."},
-	},
-	["Fighting Style"] = {
-		{type = "toggle", name = "Style progress tracker", desc = "Example tracker toggle."},
-	},
-	["Sword"] = {
-		{type = "toggle", name = "Sword collection tracker", desc = "Example tracker toggle."},
-	},
-	["Gun"] = {
-		{type = "toggle", name = "Gun collection tracker", desc = "Example tracker toggle."},
-	},
-	["ESP"] = {
-		{type = "toggle", name = "Friendly teammate markers", desc = "For teammates in your own experience only."},
-	},
-	["Teleport"] = {
-		{type = "button", name = "Return to spawn (demo)", desc = "Connect this to your own game's spawn system."},
-	},
-	["Shop"] = {
-		{type = "button", name = "Open your game's shop", desc = "Example button; connect your own shop UI."},
-	},
-	["PvP"] = {
-		{type = "toggle", name = "PvP status panel", desc = "Example status toggle."},
-	},
-	["Misc"] = {
-		{type = "toggle", name = "Compact mode", desc = "Changes the panel spacing."},
-		{type = "button", name = "Reset interface", desc = "Rebuilds the interface on next run."},
-	},
-	["Settings"] = {
-		{type = "toggle", name = "Remember UI position", desc = "Keeps the window position while this session runs."},
-		{type = "button", name = "Close XT BERRY", desc = "Closes this interface."},
-	},
-}
+for index, item in ipairs(progressItems) do
+    local itemName = item.Name
+    local column = (index - 1) % 2
+    local row = math.floor((index - 1) / 2)
+    local x = 15 + column * 350
+    local y = 39 + row * 66
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "XTBerryHub"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = playerGui
+    local itemCard = make("Frame", {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(330, 54),
+        BackgroundColor3 = C.PanelAlt,
+        BorderSizePixel = 0,
+    }, progressSection)
+    addCorner(itemCard, 7)
 
-local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.fromOffset(720, 465)
-main.Position = UDim2.new(0.5, -360, 0.5, -232)
-main.BackgroundColor3 = COLORS.Background
-main.BorderSizePixel = 0
-main.Parent = gui
+    makeLabel(
+        itemCard,
+        itemName,
+        UDim2.fromOffset(10, 5),
+        UDim2.new(1, -112, 1, -10),
+        { Color = C.White, TextSize = 11, Font = Enum.Font.GothamSemibold }
+    )
 
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 12)
-mainCorner.Parent = main
-
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = COLORS.Stroke
-mainStroke.Thickness = 1.3
-mainStroke.Parent = main
-
-local top = Instance.new("Frame")
-top.Name = "TopBar"
-top.Size = UDim2.new(1, 0, 0, 48)
-top.BackgroundColor3 = COLORS.Panel
-top.BorderSizePixel = 0
-top.Parent = main
-
-local topCorner = Instance.new("UICorner")
-topCorner.CornerRadius = UDim.new(0, 12)
-topCorner.Parent = top
-
-local title = Instance.new("TextLabel")
-title.BackgroundTransparency = 1
-title.Position = UDim2.fromOffset(17, 0)
-title.Size = UDim2.new(1, -110, 1, 0)
-title.Font = Enum.Font.GothamBold
-title.Text = "XT BERRY HUB"
-title.TextColor3 = COLORS.Text
-title.TextSize = 19
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = top
-
-local subtitle = Instance.new("TextLabel")
-subtitle.BackgroundTransparency = 1
-subtitle.AnchorPoint = Vector2.new(1, 0.5)
-subtitle.Position = UDim2.new(1, -52, 0.5, 0)
-subtitle.Size = UDim2.fromOffset(115, 20)
-subtitle.Font = Enum.Font.Gotham
-subtitle.Text = "BLUE EDITION"
-subtitle.TextColor3 = COLORS.Muted
-subtitle.TextSize = 10
-subtitle.Parent = top
-
-local close = Instance.new("TextButton")
-close.Size = UDim2.fromOffset(32, 30)
-close.Position = UDim2.new(1, -40, 0, 9)
-close.BackgroundColor3 = Color3.fromRGB(160, 55, 70)
-close.Text = "×"
-close.TextColor3 = COLORS.Text
-close.TextSize = 22
-close.Font = Enum.Font.GothamBold
-close.AutoButtonColor = true
-close.Parent = top
-Instance.new("UICorner", close).CornerRadius = UDim.new(0, 8)
-
-local sidebar = Instance.new("Frame")
-sidebar.Name = "Sidebar"
-sidebar.Position = UDim2.fromOffset(10, 58)
-sidebar.Size = UDim2.new(0, 166, 1, -68)
-sidebar.BackgroundColor3 = COLORS.Panel
-sidebar.BorderSizePixel = 0
-sidebar.Parent = main
-Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 9)
-
-local tabScroll = Instance.new("ScrollingFrame")
-tabScroll.Name = "Tabs"
-tabScroll.Position = UDim2.fromOffset(7, 8)
-tabScroll.Size = UDim2.new(1, -14, 1, -16)
-tabScroll.BackgroundTransparency = 1
-tabScroll.BorderSizePixel = 0
-tabScroll.ScrollBarThickness = 3
-tabScroll.ScrollBarImageColor3 = COLORS.Blue
-tabScroll.CanvasSize = UDim2.new()
-tabScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-tabScroll.Parent = sidebar
-
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.Padding = UDim.new(0, 5)
-tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tabLayout.Parent = tabScroll
-
-local content = Instance.new("Frame")
-content.Name = "Content"
-content.Position = UDim2.fromOffset(186, 58)
-content.Size = UDim2.new(1, -196, 1, -68)
-content.BackgroundColor3 = COLORS.Panel
-content.BorderSizePixel = 0
-content.Parent = main
-Instance.new("UICorner", content).CornerRadius = UDim.new(0, 9)
-
-local pageTitle = Instance.new("TextLabel")
-pageTitle.BackgroundTransparency = 1
-pageTitle.Position = UDim2.fromOffset(16, 10)
-pageTitle.Size = UDim2.new(1, -32, 0, 28)
-pageTitle.Font = Enum.Font.GothamBold
-pageTitle.Text = "Main"
-pageTitle.TextColor3 = COLORS.Text
-pageTitle.TextSize = 17
-pageTitle.TextXAlignment = Enum.TextXAlignment.Left
-pageTitle.Parent = content
-
-local pageHint = Instance.new("TextLabel")
-pageHint.BackgroundTransparency = 1
-pageHint.Position = UDim2.fromOffset(16, 38)
-pageHint.Size = UDim2.new(1, -32, 0, 18)
-pageHint.Font = Enum.Font.Gotham
-pageHint.Text = "Choose a control below."
-pageHint.TextColor3 = COLORS.Muted
-pageHint.TextSize = 11
-pageHint.TextXAlignment = Enum.TextXAlignment.Left
-pageHint.Parent = content
-
-local itemScroll = Instance.new("ScrollingFrame")
-itemScroll.Name = "Items"
-itemScroll.Position = UDim2.fromOffset(10, 64)
-itemScroll.Size = UDim2.new(1, -20, 1, -74)
-itemScroll.BackgroundTransparency = 1
-itemScroll.BorderSizePixel = 0
-itemScroll.ScrollBarThickness = 4
-itemScroll.ScrollBarImageColor3 = COLORS.Blue
-itemScroll.CanvasSize = UDim2.new()
-itemScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-itemScroll.Parent = content
-
-local itemLayout = Instance.new("UIListLayout")
-itemLayout.Padding = UDim.new(0, 8)
-itemLayout.SortOrder = Enum.SortOrder.LayoutOrder
-itemLayout.Parent = itemScroll
-
-local itemPadding = Instance.new("UIPadding")
-itemPadding.PaddingBottom = UDim.new(0, 8)
-itemPadding.Parent = itemScroll
-
-local function notify(message)
-	pageHint.Text = message
-	task.delay(2.5, function()
-		if pageHint and pageHint.Parent then
-			pageHint.Text = "Choose a control below."
-		end
-	end)
+    local status = makeLabel(
+        itemCard,
+        "UNKNOWN",
+        UDim2.new(1, -101, 0, 0),
+        UDim2.fromOffset(91, 54),
+        { Color = C.Amber, TextSize = 10, Font = Enum.Font.GothamBold, XAlign = Enum.TextXAlignment.Center }
+    )
+    progressStatuses[itemName] = status
 end
 
-local function clearItems()
-	for _, child in ipairs(itemScroll:GetChildren()) do
-		if child:IsA("Frame") or child:IsA("TextLabel") then
-			child:Destroy()
-		end
-	end
+local function updateProgress()
+    for _, item in ipairs(progressItems) do
+        local owned = player:GetAttribute(item.Attribute)
+        local status = progressStatuses[item.Name]
+
+        if owned == true then
+            status.Text = "READY"
+            status.TextColor3 = C.Green
+        elseif owned == false then
+            status.Text = "LOCKED"
+            status.TextColor3 = C.Muted
+        else
+            status.Text = "UNKNOWN"
+            status.TextColor3 = C.Amber
+        end
+    end
 end
 
-local function makeRow(info)
-	if info.type == "label" then
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, -4, 0, 58)
-		label.BackgroundColor3 = COLORS.Panel2
-		label.BorderSizePixel = 0
-		label.Font = Enum.Font.GothamBold
-		label.Text = info.name .. "\n" .. (info.desc or "")
-		label.TextColor3 = COLORS.Text
-		label.TextSize = 13
-		label.TextWrapped = true
-		label.Parent = itemScroll
-		Instance.new("UICorner", label).CornerRadius = UDim.new(0, 8)
-		return
-	end
+-- FIX LAG: change only local visuals and restore original properties on disable.
+local lagSection = createSection("FIX LAG", 91, 4)
+local lagEnabled = false
+local savedProperties = {}
+local workspaceAddedConnection
+local lightingAddedConnection
+local scanToken = 0
 
-	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -4, 0, 62)
-	row.BackgroundColor3 = COLORS.Panel2
-	row.BorderSizePixel = 0
-	row.Parent = itemScroll
-	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+local function rememberAndSet(instance, property, newValue)
+    local properties = savedProperties[instance]
+    if not properties then
+        properties = {}
+        savedProperties[instance] = properties
+    end
 
-	local name = Instance.new("TextLabel")
-	name.BackgroundTransparency = 1
-	name.Position = UDim2.fromOffset(12, 7)
-	name.Size = UDim2.new(1, -125, 0, 22)
-	name.Font = Enum.Font.GothamSemibold
-	name.Text = info.name
-	name.TextColor3 = COLORS.Text
-	name.TextSize = 12
-	name.TextXAlignment = Enum.TextXAlignment.Left
-	name.Parent = row
+    if properties[property] == nil then
+        local ok, original = pcall(function()
+            return instance[property]
+        end)
+        if not ok then
+            return
+        end
+        properties[property] = original
+    end
 
-	local desc = Instance.new("TextLabel")
-	desc.BackgroundTransparency = 1
-	desc.Position = UDim2.fromOffset(12, 30)
-	desc.Size = UDim2.new(1, -125, 0, 20)
-	desc.Font = Enum.Font.Gotham
-	desc.Text = info.desc or ""
-	desc.TextColor3 = COLORS.Muted
-	desc.TextSize = 10
-	desc.TextXAlignment = Enum.TextXAlignment.Left
-	desc.TextTruncate = Enum.TextTruncate.AtEnd
-	desc.Parent = row
-
-	if info.type == "toggle" then
-		local enabled = false
-		local toggle = Instance.new("TextButton")
-		toggle.Size = UDim2.fromOffset(76, 29)
-		toggle.Position = UDim2.new(1, -88, 0.5, -14)
-		toggle.BackgroundColor3 = COLORS.Off
-		toggle.Text = "OFF"
-		toggle.TextColor3 = COLORS.Text
-		toggle.TextSize = 11
-		toggle.Font = Enum.Font.GothamBold
-		toggle.Parent = row
-		Instance.new("UICorner", toggle).CornerRadius = UDim.new(1, 0)
-
-		toggle.MouseButton1Click:Connect(function()
-			enabled = not enabled
-			toggle.Text = enabled and "ON" or "OFF"
-			local target = enabled and COLORS.Green or COLORS.Off
-			TweenService:Create(toggle, TweenInfo.new(0.15), {BackgroundColor3 = target}):Play()
-			notify(info.name .. (enabled and " enabled (demo)" or " disabled"))
-			-- Add your own game's safe feature logic here.
-		end)
-	else
-		local button = Instance.new("TextButton")
-		button.Size = UDim2.fromOffset(100, 30)
-		button.Position = UDim2.new(1, -112, 0.5, -15)
-		button.BackgroundColor3 = COLORS.BlueDark
-		button.Text = "RUN"
-		button.TextColor3 = COLORS.Text
-		button.TextSize = 11
-		button.Font = Enum.Font.GothamBold
-		button.Parent = row
-		Instance.new("UICorner", button).CornerRadius = UDim.new(0, 7)
-
-		button.MouseButton1Click:Connect(function()
-			if info.name == "Close XT BERRY" then
-				gui:Destroy()
-			else
-				notify(info.name .. " clicked (demo)")
-			end
-		end)
-	end
+    pcall(function()
+        instance[property] = newValue
+    end)
 end
 
-local selectedTab = nil
-local function showTab(tabName)
-	selectedTab = tabName
-	pageTitle.Text = tabName
-	clearItems()
-	local list = controls[tabName] or {}
-	for _, info in ipairs(list) do
-		makeRow(info)
-	end
-	if #list == 0 then
-		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, -4, 0, 54)
-		empty.BackgroundColor3 = COLORS.Panel2
-		empty.BorderSizePixel = 0
-		empty.Font = Enum.Font.Gotham
-		empty.Text = "No demo controls on this page yet."
-		empty.TextColor3 = COLORS.Muted
-		empty.TextSize = 12
-		empty.Parent = itemScroll
-		Instance.new("UICorner", empty).CornerRadius = UDim.new(0, 8)
-	end
-	for _, child in ipairs(tabScroll:GetChildren()) do
-		if child:IsA("TextButton") then
-			child.BackgroundColor3 = (child.Name == tabName) and COLORS.BlueDark or COLORS.Panel2
-		end
-	end
+local function isCharacterOrRig(instance)
+    local ancestor = instance
+    while ancestor and ancestor ~= Workspace and ancestor ~= Lighting do
+        if ancestor:IsA("Model") then
+            -- Preserve every player's character and any NPC model with a Humanoid.
+            if ancestor:FindFirstChildOfClass("Humanoid") then
+                return true
+            end
+            for _, otherPlayer in ipairs(Players:GetPlayers()) do
+                if otherPlayer.Character == ancestor then
+                    return true
+                end
+            end
+        end
+        ancestor = ancestor.Parent
+    end
+    return false
 end
 
-for index, tabName in ipairs(tabs) do
-	local button = Instance.new("TextButton")
-	button.Name = tabName
-	button.LayoutOrder = index
-	button.Size = UDim2.new(1, 0, 0, 32)
-	button.BackgroundColor3 = COLORS.Panel2
-	button.BorderSizePixel = 0
-	button.Text = "  " .. tabName
-	button.TextColor3 = COLORS.Text
-	button.TextSize = 11
-	button.Font = Enum.Font.GothamSemibold
-	button.TextXAlignment = Enum.TextXAlignment.Left
-	button.AutoButtonColor = true
-	button.Parent = tabScroll
-	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
-	button.MouseButton1Click:Connect(function()
-		showTab(tabName)
-	end)
+local function optimizeVisual(instance)
+    if not lagEnabled or not instance or not instance.Parent then
+        return
+    end
+
+    -- Never change player or NPC character visuals.
+    if isCharacterOrRig(instance) then
+        return
+    end
+
+    -- An object or one of its parent Models can opt out with KeepVisuals=true.
+    local ancestor = instance
+    while ancestor and ancestor ~= Workspace and ancestor ~= Lighting do
+        if ancestor:GetAttribute("KeepVisuals") == true then
+            return
+        end
+        ancestor = ancestor.Parent
+    end
+
+    if instance:IsA("BasePart") then
+        rememberAndSet(instance, "Material", Enum.Material.SmoothPlastic)
+        rememberAndSet(instance, "Reflectance", 0)
+        rememberAndSet(instance, "CastShadow", false)
+    elseif instance:IsA("Decal") or instance:IsA("Texture") then
+        rememberAndSet(instance, "Transparency", 1)
+    elseif instance:IsA("ParticleEmitter")
+        or instance:IsA("Trail")
+        or instance:IsA("Beam")
+        or instance:IsA("Fire")
+        or instance:IsA("Smoke")
+        or instance:IsA("Sparkles") then
+        rememberAndSet(instance, "Enabled", false)
+    elseif instance:IsA("PostEffect") then
+        rememberAndSet(instance, "Enabled", false)
+    elseif instance:IsA("Atmosphere") then
+        rememberAndSet(instance, "Density", 0)
+        rememberAndSet(instance, "Haze", 0)
+    end
 end
 
--- Drag window using the top bar
+local function restoreLagProperties()
+    for instance, properties in pairs(savedProperties) do
+        -- Also restore temporarily unparented instances; pcall safely ignores destroyed ones.
+        if instance then
+            for property, originalValue in pairs(properties) do
+                pcall(function()
+                    instance[property] = originalValue
+                end)
+            end
+        end
+    end
+    table.clear(savedProperties)
+end
+
+local function disableLagFix()
+    lagEnabled = false
+    scanToken += 1
+
+    if workspaceAddedConnection then
+        workspaceAddedConnection:Disconnect()
+        workspaceAddedConnection = nil
+    end
+    if lightingAddedConnection then
+        lightingAddedConnection:Disconnect()
+        lightingAddedConnection = nil
+    end
+
+    restoreLagProperties()
+
+end
+
+local function enableLagFix()
+    if lagEnabled then
+        return
+    end
+    lagEnabled = true
+    scanToken += 1
+    local thisScan = scanToken
+
+    rememberAndSet(Lighting, "GlobalShadows", false)
+    rememberAndSet(Lighting, "FogEnd", 1000000)
+    rememberAndSet(Lighting, "ShadowSoftness", 0)
+
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if terrain then
+        rememberAndSet(terrain, "WaterWaveSize", 0)
+        rememberAndSet(terrain, "WaterWaveSpeed", 0)
+        rememberAndSet(terrain, "WaterReflectance", 0)
+        rememberAndSet(terrain, "Decoration", false)
+    end
+
+    for _, instance in ipairs(Lighting:GetDescendants()) do
+        optimizeVisual(instance)
+    end
+
+    -- Connect first so objects created during the scan are not missed.
+    workspaceAddedConnection = Workspace.DescendantAdded:Connect(optimizeVisual)
+    lightingAddedConnection = Lighting.DescendantAdded:Connect(optimizeVisual)
+
+    local descendants = Workspace:GetDescendants()
+    for index, instance in ipairs(descendants) do
+        if not lagEnabled or scanToken ~= thisScan then
+            break
+        end
+        optimizeVisual(instance)
+        if index % 250 == 0 then
+            task.wait()
+        end
+    end
+
+end
+
+local lagButton = makeButton(
+    lagSection,
+    "ENABLE FIX LAG",
+    UDim2.fromOffset(15, 43),
+    UDim2.fromOffset(180, 30),
+    C.Blue
+)
+local lagInfo = makeLabel(
+    lagSection,
+    "Local-only graphics changes; avatar is preserved. Use KeepVisuals=true to opt out.",
+    UDim2.fromOffset(210, 43),
+    UDim2.new(1, -225, 0, 30),
+    { Color = C.Muted, TextSize = 10, Wrapped = true }
+)
+
+lagButton.MouseButton1Click:Connect(function()
+    if lagEnabled then
+        disableLagFix()
+        lagButton.Text = "ENABLE FIX LAG"
+        lagButton.BackgroundColor3 = C.Blue
+        lagInfo.Text = "Original visual properties restored."
+    else
+        lagButton.Text = "APPLYING..."
+        lagButton.Active = false
+        local ok, err = pcall(enableLagFix)
+        lagButton.Active = true
+        if ok and lagEnabled then
+            lagButton.Text = "DISABLE FIX LAG"
+            lagButton.BackgroundColor3 = C.Red
+            lagInfo.Text = "Low graphics enabled. Click again to restore."
+        else
+            disableLagFix()
+            lagButton.Text = "ENABLE FIX LAG"
+            lagButton.BackgroundColor3 = C.Blue
+            lagInfo.Text = ok and "Could not enable low graphics." or ("FIX LAG error: " .. tostring(err))
+        end
+    end
+end)
+
+-- SETTINGS
+local settingsSection = createSection("SETTINGS", 93, 5)
+makeLabel(
+    settingsSection,
+    "AUTO LOAD: ON  •  GUI starts when this LocalScript runs.",
+    UDim2.fromOffset(15, 37),
+    UDim2.new(1, -30, 0, 20),
+    { Color = C.White, TextSize = 11 }
+)
+local fpsLabel = makeLabel(
+    settingsSection,
+    "FPS preference: 60 (display only; this LocalScript cannot enforce an FPS cap).",
+    UDim2.fromOffset(15, 59),
+    UDim2.new(1, -30, 0, 22),
+    { Color = C.Muted, TextSize = 10 }
+)
+
+-- REDEEM CODE: sends a request to YOUR game's server; server validation is required.
+local redeemSection = createSection("2X EXP CODE", 103, 6)
+local codeBox = make("TextBox", {
+    Position = UDim2.fromOffset(15, 39),
+    Size = UDim2.new(1, -170, 0, 32),
+    BackgroundColor3 = C.PanelAlt,
+    BorderSizePixel = 0,
+    ClearTextOnFocus = false,
+    PlaceholderText = "Enter a code for your own game...",
+    PlaceholderColor3 = C.Muted,
+    Text = "",
+    TextColor3 = C.White,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+}, redeemSection)
+addCorner(codeBox, 6)
+
+local redeemButton = makeButton(
+    redeemSection,
+    "REDEEM",
+    UDim2.new(1, -142, 0, 39),
+    UDim2.fromOffset(127, 32),
+    C.Blue
+)
+local redeemStatus = makeLabel(
+    redeemSection,
+    "Requires ReplicatedStorage.RedeemCodeRequest RemoteEvent and server-side validation.",
+    UDim2.fromOffset(15, 74),
+    UDim2.new(1, -30, 0, 20),
+    { Color = C.Muted, TextSize = 9 }
+)
+
+local redeemResponseConnection
+local boundRedeemRemote
+
+local function bindRedeemResponse(remote)
+    if boundRedeemRemote == remote then
+        return
+    end
+    if redeemResponseConnection then
+        redeemResponseConnection:Disconnect()
+        redeemResponseConnection = nil
+    end
+    boundRedeemRemote = remote
+
+    -- Your server may return: FireClient(player, successBoolean, messageString)
+    redeemResponseConnection = remote.OnClientEvent:Connect(function(success, message)
+        redeemStatus.Text = tostring(message or (success and "Code accepted." or "Code rejected."))
+        redeemStatus.TextColor3 = success == true and C.Green or C.Amber
+    end)
+end
+
+redeemButton.MouseButton1Click:Connect(function()
+    local code = codeBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+    if code == "" then
+        redeemStatus.Text = "Enter a code first."
+        redeemStatus.TextColor3 = C.Amber
+        return
+    end
+
+    local remote = ReplicatedStorage:FindFirstChild("RedeemCodeRequest")
+    if not remote or not remote:IsA("RemoteEvent") then
+        redeemStatus.Text = "Redeem system is not configured in this game."
+        redeemStatus.TextColor3 = C.Amber
+        return
+    end
+
+    bindRedeemResponse(remote)
+
+    local ok, err = pcall(function()
+        remote:FireServer(code)
+    end)
+    if not ok then
+        redeemStatus.Text = "Could not send code request: " .. tostring(err)
+        redeemStatus.TextColor3 = C.Red
+        return
+    end
+
+    redeemStatus.Text = "Request sent. Waiting for your server's validation..."
+    redeemStatus.TextColor3 = C.Green
+end)
+
+-- Drag window (mouse and touch)
 local dragging = false
+local dragInput
 local dragStart
 local startPosition
 
-top.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPosition = main.Position
-	end
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPosition = main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - dragStart
-		main.Position = UDim2.new(
-			startPosition.X.Scale, startPosition.X.Offset + delta.X,
-			startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-		)
-	end
+header.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-	end
+table.insert(connections, UserInputService.InputChanged:Connect(function(input)
+    if dragging and input == dragInput then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end))
+
+-- Minimize / restore
+local minimized = false
+minimizeButton.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    scroll.Visible = not minimized
+    main.Size = minimized and UDim2.fromOffset(760, 68) or UDim2.fromOffset(760, 570)
+    minimizeButton.Text = minimized and "+" or "−"
 end)
 
-close.MouseButton1Click:Connect(function()
-	gui:Destroy()
-end)
+-- Live updates from this experience's replicated player attributes.
+for _, name in ipairs(statNames) do
+    table.insert(connections, player:GetAttributeChangedSignal(name):Connect(updateStats))
+end
+for _, item in ipairs(progressItems) do
+    table.insert(connections, player:GetAttributeChangedSignal(item.Attribute):Connect(updateProgress))
+end
 
-showTab("Main")
+-- Watch the current Weapons folder and safely rebind if it is replaced.
+local boundWeaponsFolder = nil
+local weaponFolderConnections = {}
+local function clearWeaponFolderConnections()
+    for _, connection in ipairs(weaponFolderConnections) do
+        connection:Disconnect()
+    end
+    table.clear(weaponFolderConnections)
+    boundWeaponsFolder = nil
+end
+
+local function bindWeaponsFolder(folder)
+    if boundWeaponsFolder == folder then
+        updateWeapons()
+        return
+    end
+    clearWeaponFolderConnections()
+    if folder and folder:IsA("Folder") then
+        boundWeaponsFolder = folder
+        table.insert(weaponFolderConnections, folder.ChildAdded:Connect(updateWeapons))
+        table.insert(weaponFolderConnections, folder.ChildRemoved:Connect(updateWeapons))
+    end
+    updateWeapons()
+end
+
+table.insert(connections, player.ChildAdded:Connect(function(child)
+    if child.Name == "Weapons" then
+        bindWeaponsFolder(child)
+    end
+end))
+
+table.insert(connections, player.ChildRemoved:Connect(function(child)
+    if child == boundWeaponsFolder then
+        clearWeaponFolderConnections()
+        updateWeapons()
+    end
+end))
+
+bindWeaponsFolder(player:FindFirstChild("Weapons"))
+
+-- Restore local visual changes and disconnect global listeners if this GUI is removed.
+table.insert(connections, screen.Destroying:Connect(function()
+    disableLagFix()
+    clearWeaponFolderConnections()
+    if viewportConnection then
+        viewportConnection:Disconnect()
+        viewportConnection = nil
+    end
+    if redeemResponseConnection then
+        redeemResponseConnection:Disconnect()
+        redeemResponseConnection = nil
+    end
+    for _, connection in ipairs(connections) do
+        if connection.Connected then
+            connection:Disconnect()
+        end
+    end
+    table.clear(connections)
+end))
+
+updateStats()
+updateWeapons()
+updateProgress()
+
+print("[" .. HUB_NAME .. "] " .. VERSION .. " loaded for your Roblox Studio experience.")
