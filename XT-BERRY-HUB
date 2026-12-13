@@ -1,9 +1,11 @@
 --[[
-    XUANTRUONGHUB v1.3
+    XUANTRUONGHUB v1.3.1 (menu fix)
     Roblox Studio LocalScript for YOUR OWN Roblox experience.
 
     Install:
       StarterPlayer > StarterPlayerScripts > LocalScript
+    Controls:
+      Drag the title bar, minimize with -, close with x, RightShift hides/shows.
 
     Optional data contract (set by YOUR game's server):
       Player Attributes: Level, Race, Beli, Fragments
@@ -32,7 +34,7 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local HUB_NAME = "XUANTRUONGHUB"
-local VERSION = "v1.3"
+local VERSION = "v1.3.1"
 local connections = {}
 
 -- Remove an older copy so the GUI does not duplicate after re-execution.
@@ -80,6 +82,7 @@ local screen = make("ScreenGui", {
     Name = HUB_NAME,
     ResetOnSpawn = false,
     IgnoreGuiInset = false,
+    DisplayOrder = 100,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
@@ -123,6 +126,7 @@ table.insert(connections, Workspace:GetPropertyChangedSignal("CurrentCamera"):Co
 local header = make("Frame", {
     Name = "Header",
     Size = UDim2.new(1, 0, 0, 68),
+    Active = true, -- allow drag input on the header
     BackgroundColor3 = C.Panel,
     BorderSizePixel = 0,
 }, main)
@@ -131,7 +135,7 @@ addCorner(header, 12)
 make("TextLabel", {
     Name = "Title",
     Position = UDim2.fromOffset(18, 7),
-    Size = UDim2.new(1, -120, 0, 31),
+    Size = UDim2.new(1, -160, 0, 31),
     BackgroundTransparency = 1,
     Text = HUB_NAME,
     TextColor3 = C.White,
@@ -143,7 +147,7 @@ make("TextLabel", {
 make("TextLabel", {
     Name = "Subtitle",
     Position = UDim2.fromOffset(20, 39),
-    Size = UDim2.new(1, -130, 0, 18),
+    Size = UDim2.new(1, -160, 0, 18),
     BackgroundTransparency = 1,
     Text = "KAITUN ACCOUNT DASHBOARD",
     TextColor3 = C.Muted,
@@ -164,6 +168,19 @@ local minimizeButton = make("TextButton", {
     AutoButtonColor = true,
 }, header)
 addCorner(minimizeButton, 7)
+
+local closeButton = make("TextButton", {
+    Name = "Close",
+    Position = UDim2.new(1, -96, 0, 16),
+    Size = UDim2.fromOffset(34, 34),
+    BackgroundColor3 = C.Red,
+    Text = "×",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 21,
+    AutoButtonColor = true,
+}, header)
+addCorner(closeButton, 7)
 
 local scroll = make("ScrollingFrame", {
     Name = "Content",
@@ -259,9 +276,25 @@ for index, name in ipairs(statNames) do
     )
 end
 
+local function readPlayerValue(name)
+    -- Prefer replicated Attributes; fall back to a conventional leaderstats folder.
+    local value = player:GetAttribute(name)
+    if value ~= nil then
+        return value
+    end
+
+    local leaderstats = player:FindFirstChild("leaderstats")
+    local statObject = leaderstats and leaderstats:FindFirstChild(name)
+    if statObject and statObject:IsA("ValueBase") then
+        return statObject.Value
+    end
+
+    return nil
+end
+
 local function updateStats()
     for _, name in ipairs(statNames) do
-        local value = player:GetAttribute(name)
+        local value = readPlayerValue(name)
         statLabels[name].Text = name .. ": " .. (value == nil and "--" or tostring(value))
     end
 end
@@ -277,20 +310,31 @@ local weaponsLabel = makeLabel(
 )
 
 local function updateWeapons()
-    local folder = player:FindFirstChild("Weapons")
-    if not folder then
-        weaponsLabel.Text = "No Player.Weapons folder found. Add this folder in your own game to display owned weapons."
-        return
+    local found = {}
+    local function collectTools(container)
+        if not container then return end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                found[item.Name] = true
+            elseif container.Name == "Weapons" then
+                -- A custom Weapons folder may store non-Tool instances as ownership markers.
+                found[item.Name] = true
+            end
+        end
     end
 
+    collectTools(player:FindFirstChild("Weapons"))
+    collectTools(player:FindFirstChildOfClass("Backpack"))
+    collectTools(player.Character)
+
     local names = {}
-    for _, item in ipairs(folder:GetChildren()) do
-        table.insert(names, item.Name)
+    for name in pairs(found) do
+        table.insert(names, name)
     end
     table.sort(names)
 
     if #names == 0 then
-        weaponsLabel.Text = "No weapons recorded yet."
+        weaponsLabel.Text = "No weapon data found. Add Player.Weapons or Tools to Backpack to display them."
     else
         weaponsLabel.Text = table.concat(names, "  •  ")
     end
@@ -341,9 +385,36 @@ for index, item in ipairs(progressItems) do
     progressStatuses[itemName] = status
 end
 
+local function readOwnership(item)
+    local owned = player:GetAttribute(item.Attribute)
+    if owned ~= nil then
+        return owned == true
+    end
+
+    -- Optional ownership folder contract for this experience: Player.OwnedItems
+    -- contains BoolValues (true/false) or an instance named after the owned item.
+    local ownedFolder = player:FindFirstChild("OwnedItems")
+    local marker = ownedFolder and ownedFolder:FindFirstChild(item.Name)
+    if marker then
+        if marker:IsA("BoolValue") then
+            return marker.Value
+        end
+        return true
+    end
+
+    -- Optional fallback for items implemented as Tools in the player's inventory.
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    if (backpack and backpack:FindFirstChild(item.Name))
+        or (player.Character and player.Character:FindFirstChild(item.Name)) then
+        return true
+    end
+
+    return nil
+end
+
 local function updateProgress()
     for _, item in ipairs(progressItems) do
-        local owned = player:GetAttribute(item.Attribute)
+        local owned = readOwnership(item)
         local status = progressStatuses[item.Name]
 
         if owned == true then
@@ -464,7 +535,7 @@ end
 
 local function disableLagFix()
     lagEnabled = false
-    scanToken += 1
+    scanToken = scanToken + 1
 
     if workspaceAddedConnection then
         workspaceAddedConnection:Disconnect()
@@ -484,7 +555,7 @@ local function enableLagFix()
         return
     end
     lagEnabled = true
-    scanToken += 1
+    scanToken = scanToken + 1
     local thisScan = scanToken
 
     rememberAndSet(Lighting, "GlobalShadows", false)
@@ -499,13 +570,13 @@ local function enableLagFix()
         rememberAndSet(terrain, "Decoration", false)
     end
 
+    -- Connect before scanning either service so newly added objects are not missed.
+    workspaceAddedConnection = Workspace.DescendantAdded:Connect(optimizeVisual)
+    lightingAddedConnection = Lighting.DescendantAdded:Connect(optimizeVisual)
+
     for _, instance in ipairs(Lighting:GetDescendants()) do
         optimizeVisual(instance)
     end
-
-    -- Connect first so objects created during the scan are not missed.
-    workspaceAddedConnection = Workspace.DescendantAdded:Connect(optimizeVisual)
-    lightingAddedConnection = Lighting.DescendantAdded:Connect(optimizeVisual)
 
     local descendants = Workspace:GetDescendants()
     for index, instance in ipairs(descendants) do
@@ -535,7 +606,7 @@ local lagInfo = makeLabel(
     { Color = C.Muted, TextSize = 10, Wrapped = true }
 )
 
-lagButton.MouseButton1Click:Connect(function()
+lagButton.Activated:Connect(function()
     if lagEnabled then
         disableLagFix()
         lagButton.Text = "ENABLE FIX LAG"
@@ -628,7 +699,7 @@ local function bindRedeemResponse(remote)
     end)
 end
 
-redeemButton.MouseButton1Click:Connect(function()
+redeemButton.Activated:Connect(function()
     local code = codeBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
     if code == "" then
         redeemStatus.Text = "Enter a code first."
@@ -699,12 +770,26 @@ end))
 
 -- Minimize / restore
 local minimized = false
-minimizeButton.MouseButton1Click:Connect(function()
+minimizeButton.Activated:Connect(function()
     minimized = not minimized
     scroll.Visible = not minimized
     main.Size = minimized and UDim2.fromOffset(760, 68) or UDim2.fromOffset(760, 570)
     minimizeButton.Text = minimized and "+" or "−"
 end)
+
+closeButton.Activated:Connect(function()
+    screen:Destroy()
+end)
+
+-- RightShift hides/shows the whole menu; ignored while typing in a TextBox.
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or UserInputService:GetFocusedTextBox() then
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.RightShift and screen.Parent then
+        screen.Enabled = not screen.Enabled
+    end
+end))
 
 -- Live updates from this experience's replicated player attributes.
 for _, name in ipairs(statNames) do
@@ -713,6 +798,24 @@ end
 for _, item in ipairs(progressItems) do
     table.insert(connections, player:GetAttributeChangedSignal(item.Attribute):Connect(updateProgress))
 end
+
+-- Rebind updates when leaderstats/ownership data folders are added or changed.
+table.insert(connections, player.ChildAdded:Connect(function(child)
+    if child.Name == "leaderstats" or child.Name == "OwnedItems" then
+        updateStats()
+        updateProgress()
+        if child:IsA("Folder") then
+            table.insert(connections, child.ChildAdded:Connect(function()
+                updateStats()
+                updateProgress()
+            end))
+            table.insert(connections, child.ChildRemoved:Connect(function()
+                updateStats()
+                updateProgress()
+            end))
+        end
+    end
+end))
 
 -- Watch the current Weapons folder and safely rebind if it is replaced.
 local boundWeaponsFolder = nil
@@ -753,6 +856,16 @@ table.insert(connections, player.ChildRemoved:Connect(function(child)
 end))
 
 bindWeaponsFolder(player:FindFirstChild("Weapons"))
+
+-- Low-frequency refresh also catches ValueBase changes and character respawns.
+task.spawn(function()
+    while screen.Parent do
+        updateStats()
+        updateWeapons()
+        updateProgress()
+        task.wait(1.5)
+    end
+end)
 
 -- Restore local visual changes and disconnect global listeners if this GUI is removed.
 table.insert(connections, screen.Destroying:Connect(function()
